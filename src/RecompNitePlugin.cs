@@ -521,17 +521,19 @@ namespace RecompNite
             {
                 var plan = LauncherLibrary.Plan(launcher, _installs.All(), _installs.LauncherPlayed(),
                     id => byApp.TryGetValue(id, out var x) ? x[0].App : null, Directory.Exists, ProgramResolver.Resolve);
-                if (plan.IsEmpty) return;
                 foreach (var record in plan.Put) _installs.Put(record);
                 foreach (var appId in plan.Drop) _installs.Remove(appId);
-                _logger.Info("RecompLauncher: " + plan.Put.Count + " new or changed, " + plan.Drop.Count + " gone, " + plan.Played.Count + " played.");
+                var unimported = LauncherLibrary.Unimported(_installs.All(),
+                    id => !byApp.TryGetValue(id, out var x) || x.All(g => FindGame(g.Entry.GameId) != null));
+                if (plan.IsEmpty && unimported.Count == 0) return;
+                if (!plan.IsEmpty) _logger.Info("RecompLauncher: " + plan.Put.Count + " new or changed, " + plan.Drop.Count + " gone, " + plan.Played.Count + " played.");
 
                 var db = PlayniteApi.Database;
                 var excluded = new HashSet<string>(db.ImportExclusions.Where(x => x.LibraryId == Id).Select(x => x.GameId));
                 var played = plan.Played.ToDictionary(p => p.AppId);
                 using (db.BufferedUpdate())
                 {
-                    foreach (var appId in plan.Put.Select(r => r.AppId).Concat(plan.Drop).Concat(played.Keys).Distinct())
+                    foreach (var appId in plan.Put.Select(r => r.AppId).Concat(plan.Drop).Concat(played.Keys).Concat(unimported).Distinct())
                     {
                         if (!byApp.TryGetValue(appId, out var games)) continue;
                         foreach (var (_, entry) in games)
@@ -547,6 +549,7 @@ namespace RecompNite
                                 if (record == null || excluded.Contains(entry.GameId)) continue;
                                 _installs.Keep(entry.GameId);
                                 game = db.ImportGame(GameMetadataMapper.Map(entry, project, record), this);
+                                _logger.Info("RecompLauncher: added " + entry.GameId + " for " + appId + ".");
                             }
                             else if (game.IsInstalled != (record != null) || game.InstallDirectory != record?.Folder) SetInstalled(game, record);
 
