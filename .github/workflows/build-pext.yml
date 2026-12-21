@@ -27,11 +27,11 @@ jobs:
           path: pext/*.pext
       - name: Prerelease on this repository
         env:
-          RELEASE_TAG: v0.3.0-apps-min.2
+          RELEASE_TAG: v0.3.0-apps-min.3
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           tag="v$(cat version.txt)-apps-min.${GITHUB_RUN_NUMBER}"
           [ -n "$RELEASE_TAG" ] && tag="$RELEASE_TAG"
           gh release create "$tag" pext/*.pext --prerelease --target "$GITHUB_SHA" \
-            -R "$GITHUB_REPOSITORY" --title "$tag" --notes "Test build of fix/read-apps-min: reads apps_min (longshot, hookshot); imports RecompLauncher installs whose game is missing."
+            -R "$GITHUB_REPOSITORY" --title "$tag" --notes "Test build of fix/read-apps-min: reads apps_min (longshot, hookshot); imports RecompLauncher installs whose game is missing; GetGames lists installed games with the full list off; diagnostic logs."
