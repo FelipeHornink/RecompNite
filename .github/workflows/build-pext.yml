@@ -1,0 +1,34 @@
+name: build-pext
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix/read-apps-min]
+
+permissions:
+  contents: write
+
+jobs:
+  pext:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: dotnet build src/RecompNite.csproj -c Release
+      # Windows PowerShell: the script loads the net462 add-on to check the catalog
+      - run: .\scripts\package_extension.ps1
+        shell: powershell
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pext
+          path: pext/*.pext
+      - name: Prerelease on this repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          tag="v$(cat version.txt)-apps-min.${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" pext/*.pext --prerelease --target "$GITHUB_SHA" \
+            -R "$GITHUB_REPOSITORY" --title "$tag" --notes "Test build of fix/read-apps-min: reads apps_min (longshot, hookshot)."
