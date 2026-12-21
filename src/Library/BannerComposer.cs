@@ -14,8 +14,19 @@ namespace RecompNite.Library
         private static readonly string[] Extensions = { ".png", ".jpg", ".jpeg" };
 
         // the theme's banner for the console: by specification id first, then by platform name; null for none
-        public static string FindBase(IEnumerable<string> themeDirs, OriginPlatform platform)
+        public static string FindBase(IEnumerable<string> themeDirs, OriginPlatform platform) => FindBase(null, themeDirs, platform);
+
+        // overrides: ThemeExtras' Banners folders (ByPlatformSpecId, ByPlatformName), a banner the player supplied; they win
+        public static string FindBase(IEnumerable<string> overrides, IEnumerable<string> themeDirs, OriginPlatform platform)
         {
+            foreach (var dir in (overrides ?? Enumerable.Empty<string>()).Where(d => d != null && Directory.Exists(d)))
+            {
+                var candidates = new List<string>();
+                if (platform.SpecId != null) candidates.AddRange(Extensions.Select(x => Path.Combine(dir, "ByPlatformSpecId", platform.SpecId + x)));
+                candidates.AddRange(Extensions.Select(x => Path.Combine(dir, "ByPlatformName", platform.Name + x)));
+                var found = candidates.FirstOrDefault(File.Exists);
+                if (found != null) return found;
+            }
             foreach (var dir in themeDirs.Where(d => d != null && Directory.Exists(d)))
             {
                 var banners = Path.Combine(dir, "Images", "Banners");

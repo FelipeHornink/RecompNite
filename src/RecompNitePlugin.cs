@@ -331,6 +331,9 @@ namespace RecompNite
                 .Where(f => !string.IsNullOrWhiteSpace(f)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (folders.Count == 0) return;
             var themes = ThemeDirs();
+            // ThemeExtras' Banners folder (the parent of BySourceName) may hold a base banner the player supplied
+            var overrides = new[] { settings.ThemeExtrasBannerFolder }.Where(f => !string.IsNullOrWhiteSpace(f))
+                .Select(f => Path.GetDirectoryName(f.TrimEnd('\\', '/'))).ToList();
             var logo = BannerComposer.FindLogo(themes, Path.Combine(Path.GetDirectoryName(typeof(RecompNitePlugin).Assembly.Location), "icon.png"));
             foreach (var origin in origins)
             {
@@ -340,7 +343,7 @@ namespace RecompNite
                     try
                     {
                         if (File.Exists(target) && !settings.RegenerateBanners) continue;
-                        var basePath = BannerComposer.FindBase(themes, origin);
+                        var basePath = BannerComposer.FindBase(overrides, themes, origin);
                         if (basePath == null || logo == null)
                         {
                             _logger.Info("Origin banner: no theme banner for " + origin.Name + (logo == null ? " or no R logo" : "") + "; " + target + " not drawn.");
