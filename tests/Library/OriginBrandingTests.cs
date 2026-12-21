@@ -89,38 +89,67 @@ namespace RecompNite.Tests.Library
         }
 
         [Test]
-        public void Badge_IsRightAligned_70PercentHigh_SameOnEveryBanner()
+        public void Badge_IsASquare_RightAligned_86PercentHigh()
         {
             var badge = BannerComposer.BadgeBox(600, 100);
 
-            Assert.That(badge.Height, Is.EqualTo(70));
-            Assert.That(badge.Right, Is.EqualTo(590));
-            Assert.That(badge.Top, Is.EqualTo(15));
-            var logo = BannerComposer.LogoBox(badge, 512, 512);
+            Assert.That(badge.Height, Is.EqualTo(86));
+            Assert.That(badge.Width, Is.EqualTo(86));
+            Assert.That(badge.Right, Is.EqualTo(593));
+            Assert.That(badge.Top, Is.EqualTo(7));
+            var logo = BannerComposer.LogoBox(badge, 224, 212);
             Assert.That(badge.Contains(logo), Is.True);
-            Assert.That(logo.Width, Is.EqualTo(logo.Height));
+            Assert.That(logo.Width, Is.EqualTo(86));
         }
 
         [Test]
-        public void Plate_IsLightOnDarkOrSaturatedRed_DarkOnLight()
+        public void Compose_PutsTheIconUnscaledInColour_NoPlate()
         {
-            Assert.That(BannerComposer.LightPlate(BannerComposer.Luminance(System.Drawing.Color.FromArgb(230, 0, 18))), Is.True);
-            Assert.That(BannerComposer.LightPlate(BannerComposer.Luminance(System.Drawing.Color.Black)), Is.True);
-            Assert.That(BannerComposer.LightPlate(BannerComposer.Luminance(System.Drawing.Color.White)), Is.False);
-            Assert.That(BannerComposer.LightPlate(BannerComposer.Luminance(System.Drawing.Color.FromArgb(16, 124, 16))), Is.False);
-        }
-
-        [Test]
-        public void Glyph_FillsThreeQuartersOfTheBadge_Centred()
-        {
-            var badge = BannerComposer.BadgeBox(600, 100);
-            using (var r = BannerComposer.GlyphPath(badge))
+            var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "rn-compose-" + System.Guid.NewGuid().ToString("N"));
+            System.IO.Directory.CreateDirectory(dir);
+            try
             {
-                var ink = r.GetBounds();
-                Assert.That(ink.Height, Is.EqualTo(badge.Height * 0.75).Within(1.0));
-                Assert.That(ink.Left, Is.GreaterThan(badge.Left));
-                Assert.That(ink.Right, Is.LessThan(badge.Right));
-                Assert.That((ink.Top + ink.Bottom) / 2, Is.EqualTo(badge.Top + badge.Height / 2.0).Within(1.0));
+                var basePath = System.IO.Path.Combine(dir, "base.png");
+                var iconPath = System.IO.Path.Combine(dir, "icon.png");
+                var outPath = System.IO.Path.Combine(dir, "out", "Recomp N64.png");
+                using (var b = new System.Drawing.Bitmap(600, 100))
+                using (var g = System.Drawing.Graphics.FromImage(b))
+                {
+                    g.Clear(System.Drawing.Color.Red);
+                    b.Save(basePath, System.Drawing.Imaging.ImageFormat.Png);
+                }
+                // a blue square with a transparent margin, like icon.png
+                using (var i = new System.Drawing.Bitmap(256, 256))
+                using (var g = System.Drawing.Graphics.FromImage(i))
+                {
+                    g.Clear(System.Drawing.Color.Transparent);
+                    g.FillRectangle(System.Drawing.Brushes.Blue, 16, 16, 224, 224);
+                    i.Save(iconPath, System.Drawing.Imaging.ImageFormat.Png);
+                }
+
+                BannerComposer.Compose(basePath, iconPath, outPath);
+
+                using (var result = new System.Drawing.Bitmap(outPath))
+                {
+                    var badge = BannerComposer.BadgeBox(600, 100);
+                    var middle = result.GetPixel(badge.X + badge.Width / 2, badge.Y + badge.Height / 2);
+                    Assert.That(middle.ToArgb(), Is.EqualTo(System.Drawing.Color.Blue.ToArgb()));
+                    // the margin was cropped: the icon reaches the badge's edges, and the banner shows around it
+                    Assert.That(result.GetPixel(badge.X + 2, badge.Y + badge.Height / 2).B, Is.GreaterThan(200));
+                    Assert.That(result.GetPixel(badge.X - 3, 50).ToArgb(), Is.EqualTo(System.Drawing.Color.Red.ToArgb()));
+                }
+            }
+            finally { System.IO.Directory.Delete(dir, true); }
+        }
+
+        [Test]
+        public void OpaqueBounds_CropsTheTransparentMargin()
+        {
+            using (var i = new System.Drawing.Bitmap(20, 10))
+            {
+                i.SetPixel(3, 2, System.Drawing.Color.Blue);
+                i.SetPixel(15, 7, System.Drawing.Color.Blue);
+                Assert.That(BannerComposer.OpaqueBounds(i), Is.EqualTo(System.Drawing.Rectangle.FromLTRB(3, 2, 16, 8)));
             }
         }
     }

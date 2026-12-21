@@ -359,7 +359,7 @@ namespace RecompNite
                             _logger.Info("Origin banner: no theme banner for " + origin.Name + "; " + target + " not drawn.");
                             break;
                         }
-                        BannerComposer.Compose(basePath, target);
+                        BannerComposer.Compose(basePath, ExtensionIcon(), target);
                         _logger.Info("Origin banner: wrote " + target + " from " + basePath + ".");
                     }
                     catch (Exception ex)
@@ -379,6 +379,9 @@ namespace RecompNite
                 catch (Exception ex) { _logger.Warn(ex, "Origin banner: could not record the banner style in " + folder + "."); }
             }
         }
+
+        // icon.png beside the dll: the icon the sidebar shows, and the banners' badge
+        private static string ExtensionIcon() => Path.Combine(Path.GetDirectoryName(typeof(RecompNitePlugin).Assembly.Location), "icon.png");
 
         // the active desktop theme first, then every other installed one
         private List<string> ThemeDirs()

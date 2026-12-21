@@ -27,7 +27,7 @@ jobs:
           path: pext/*.pext
       - name: Prerelease on this repository
         env:
-          RELEASE_TAG: ${{ github.ref_name == 'feat/origin-banners' && 'v0.3.0-banners.4' || '' }}
+          RELEASE_TAG: ${{ github.ref_name == 'feat/origin-banners' && 'v0.3.0-banners.5' || '' }}
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |

@@ -8,7 +8,7 @@ using System.Linq;
 
 namespace RecompNite.Library
 {
-    // "<source>.png": the original console's 600x100 theme banner with the Recomp R at its right end
+    // "<source>.png": the original console's 600x100 theme banner with the extension's icon (the sidebar's) at its right end
     public static class BannerComposer
     {
         private static readonly string[] Extensions = { ".png", ".jpg", ".jpeg" };
@@ -39,99 +39,47 @@ namespace RecompNite.Library
             return null;
         }
 
-        public static string FindLogo(IEnumerable<string> themeDirs, string fallback)
-        {
-            foreach (var dir in themeDirs.Where(d => d != null && Directory.Exists(d)))
-            {
-                var logo = Path.Combine(dir, "Images", "Banners", "SourceName", "RecompLauncher.png");
-                if (File.Exists(logo)) return logo;
-            }
-            return fallback != null && File.Exists(fallback) ? fallback : null;
-        }
-
-        // bump when the drawing changes: banners drawn by an older style are drawn again once
-        public const int StyleVersion = 3;
+        // bump when the drawing changes: banners drawn by an older style are drawn again once.
+        // 4: the extension's own icon (the one the sidebar shows), no plate under it
+        public const int StyleVersion = 4;
         public const string StyleMarker = ".recompnite-banner-style";
 
-        // the badge: right-aligned with padding, 70% of the banner's height, a fixed 1.15:1 plate so every console matches
+        // the badge: a square right-aligned with padding, 86% of the banner's height, the same on every console
         public static Rectangle BadgeBox(int width, int height)
         {
-            var h = (int)Math.Round(height * 0.7);
-            var w = (int)Math.Round(h * 1.15);
-            var pad = Math.Max(2, height / 10);
-            return new Rectangle(width - pad - w, (height - h) / 2, w, h);
+            var side = (int)Math.Round(height * 0.86);
+            var pad = Math.Max(2, height / 14);
+            return new Rectangle(width - pad - side, (height - side) / 2, side, side);
         }
 
-        // the logo inside the badge, centered, aspect kept
+        // the icon inside the badge, centered, aspect kept, as large as fits
         public static Rectangle LogoBox(Rectangle badge, int logoWidth, int logoHeight)
         {
-            var inner = (int)Math.Round(badge.Height * 0.78);
-            var scale = Math.Min((double)inner / logoHeight, (double)(badge.Width - 2 * (badge.Height - inner) / 2) / logoWidth);
+            var scale = Math.Min((double)badge.Width / logoWidth, (double)badge.Height / logoHeight);
             var w = Math.Max(1, (int)Math.Round(logoWidth * scale));
             var h = Math.Max(1, (int)Math.Round(logoHeight * scale));
             return new Rectangle(badge.X + (badge.Width - w) / 2, badge.Y + (badge.Height - h) / 2, w, h);
         }
 
-        // a bold "R" as a vector path, its ink scaled to GlyphShare of the badge's height and centred in it
-        public const double GlyphShare = 0.75;
-
-        public static GraphicsPath GlyphPath(Rectangle badge)
+        // the part of image that is not fully transparent; the whole image when it is all transparent
+        public static Rectangle OpaqueBounds(Bitmap image)
         {
-            var family = new[] { "Segoe UI Black", "Arial Black", "Arial" }.Select(TryFamily).FirstOrDefault(f => f != null) ?? FontFamily.GenericSansSerif;
-            var path = new GraphicsPath();
-            using (var format = StringFormat.GenericTypographic)
-                path.AddString("R", family, (int)FontStyle.Bold, 100f, PointF.Empty, format);
-            var ink = path.GetBounds();
-            var scale = (float)(badge.Height * GlyphShare / ink.Height);
-            var w = ink.Width * scale;
-            using (var m = new Matrix())
-            {
-                m.Translate(badge.X + (badge.Width - w) / 2f, badge.Y + (float)(badge.Height * (1 - GlyphShare) / 2));
-                m.Scale(scale, scale);
-                m.Translate(-ink.X, -ink.Y);
-                path.Transform(m);
-            }
-            return path;
-        }
-
-        private static FontFamily TryFamily(string name)
-        {
-            try { return new FontFamily(name); } catch (ArgumentException) { return null; }
-        }
-
-        // relative luminance 0..1 of an sRGB colour (Rec. 709 weights)
-        public static double Luminance(Color c) => (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255.0;
-
-        // true: a light plate (the area under it is dark); false: a dark plate
-        public static bool LightPlate(double averageLuminance) => averageLuminance < 0.35;
-
-        private static double AverageLuminance(Bitmap image, Rectangle area)
-        {
-            double sum = 0; var n = 0;
-            for (var y = area.Top; y < area.Bottom; y += 2)
-                for (var x = area.Left; x < area.Right; x += 2)
+            int left = image.Width, top = image.Height, right = -1, bottom = -1;
+            for (var y = 0; y < image.Height; y++)
+                for (var x = 0; x < image.Width; x++)
                 {
-                    if (x < 0 || y < 0 || x >= image.Width || y >= image.Height) continue;
-                    sum += Luminance(image.GetPixel(x, y)); n++;
+                    if (image.GetPixel(x, y).A == 0) continue;
+                    left = Math.Min(left, x); right = Math.Max(right, x);
+                    top = Math.Min(top, y); bottom = Math.Max(bottom, y);
                 }
-            return n == 0 ? 0.5 : sum / n;
+            return right < 0 ? new Rectangle(0, 0, image.Width, image.Height) : Rectangle.FromLTRB(left, top, right + 1, bottom + 1);
         }
 
-        private static GraphicsPath Rounded(Rectangle r, int radius)
-        {
-            var d = radius * 2;
-            var path = new GraphicsPath();
-            path.AddArc(r.X, r.Y, d, d, 180, 90);
-            path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-            path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-            path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
-            path.CloseFigure();
-            return path;
-        }
-
-        public static void Compose(string basePath, string outPath)
+        // iconPath: the extension's icon.png, the sidebar's; drawn from its full resolution in one high-quality pass
+        public static void Compose(string basePath, string iconPath, string outPath)
         {
             using (var src = LoadUnlocked(basePath))
+            using (var icon = LoadUnlocked(iconPath))
             using (var canvas = new Bitmap(src.Width, src.Height, PixelFormat.Format32bppArgb))
             {
                 using (var g = Graphics.FromImage(canvas))
@@ -139,19 +87,15 @@ namespace RecompNite.Library
                     g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                     g.SmoothingMode = SmoothingMode.HighQuality;
                     g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    g.CompositingQuality = CompositingQuality.HighQuality;
                     g.DrawImage(src, 0, 0, src.Width, src.Height);
-                    var badge = BadgeBox(src.Width, src.Height);
-                    var light = LightPlate(AverageLuminance(canvas, badge));
-                    g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-                    using (var path = Rounded(badge, Math.Max(2, badge.Height / 5)))
-                    using (var fill = new SolidBrush(light ? Color.FromArgb(255, 245, 245, 245) : Color.FromArgb(255, 18, 18, 22)))
-                    using (var outline = new Pen(light ? Color.FromArgb(255, 30, 30, 30) : Color.FromArgb(255, 255, 255, 255), Math.Max(1f, src.Height / 50f)))
-                    using (var glyph = new SolidBrush(light ? Color.FromArgb(255, 18, 18, 22) : Color.White))
-                    using (var r = GlyphPath(badge))
+                    var crop = OpaqueBounds(icon);
+                    var dest = LogoBox(BadgeBox(src.Width, src.Height), crop.Width, crop.Height);
+                    using (var attributes = new ImageAttributes())
                     {
-                        g.FillPath(fill, path);
-                        g.DrawPath(outline, path);
-                        g.FillPath(glyph, r);
+                        // keeps the scaled edge from blending with pixels outside the crop
+                        attributes.SetWrapMode(WrapMode.TileFlipXY);
+                        g.DrawImage(icon, dest, crop.X, crop.Y, crop.Width, crop.Height, GraphicsUnit.Pixel, attributes);
                     }
                 }
                 Directory.CreateDirectory(Path.GetDirectoryName(outPath));
