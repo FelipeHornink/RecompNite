@@ -49,16 +49,57 @@ namespace RecompNite.Library
             return fallback != null && File.Exists(fallback) ? fallback : null;
         }
 
-        // the logo's box: right-aligned with padding, at most 80% of the banner's height, aspect kept
-        public static Rectangle LogoBox(int width, int height, int logoWidth, int logoHeight)
+        // bump when the drawing changes: banners drawn by an older style are drawn again once
+        public const int StyleVersion = 2;
+        public const string StyleMarker = ".recompnite-banner-style";
+
+        // the badge: right-aligned with padding, 70% of the banner's height, a fixed 1.15:1 plate so every console matches
+        public static Rectangle BadgeBox(int width, int height)
         {
+            var h = (int)Math.Round(height * 0.7);
+            var w = (int)Math.Round(h * 1.15);
             var pad = Math.Max(2, height / 10);
-            var maxH = (int)(height * 0.8);
-            var maxW = width / 3;
-            var scale = Math.Min((double)maxH / logoHeight, (double)maxW / logoWidth);
+            return new Rectangle(width - pad - w, (height - h) / 2, w, h);
+        }
+
+        // the logo inside the badge, centered, aspect kept
+        public static Rectangle LogoBox(Rectangle badge, int logoWidth, int logoHeight)
+        {
+            var inner = (int)Math.Round(badge.Height * 0.78);
+            var scale = Math.Min((double)inner / logoHeight, (double)(badge.Width - 2 * (badge.Height - inner) / 2) / logoWidth);
             var w = Math.Max(1, (int)Math.Round(logoWidth * scale));
             var h = Math.Max(1, (int)Math.Round(logoHeight * scale));
-            return new Rectangle(width - pad - w, (height - h) / 2, w, h);
+            return new Rectangle(badge.X + (badge.Width - w) / 2, badge.Y + (badge.Height - h) / 2, w, h);
+        }
+
+        // relative luminance 0..1 of an sRGB colour (Rec. 709 weights)
+        public static double Luminance(Color c) => (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255.0;
+
+        // true: a light plate (the area under it is dark); false: a dark plate
+        public static bool LightPlate(double averageLuminance) => averageLuminance < 0.35;
+
+        private static double AverageLuminance(Bitmap image, Rectangle area)
+        {
+            double sum = 0; var n = 0;
+            for (var y = area.Top; y < area.Bottom; y += 2)
+                for (var x = area.Left; x < area.Right; x += 2)
+                {
+                    if (x < 0 || y < 0 || x >= image.Width || y >= image.Height) continue;
+                    sum += Luminance(image.GetPixel(x, y)); n++;
+                }
+            return n == 0 ? 0.5 : sum / n;
+        }
+
+        private static GraphicsPath Rounded(Rectangle r, int radius)
+        {
+            var d = radius * 2;
+            var path = new GraphicsPath();
+            path.AddArc(r.X, r.Y, d, d, 180, 90);
+            path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
         }
 
         public static void Compose(string basePath, string logoPath, string outPath)
@@ -73,7 +114,16 @@ namespace RecompNite.Library
                     g.SmoothingMode = SmoothingMode.HighQuality;
                     g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                     g.DrawImage(src, 0, 0, src.Width, src.Height);
-                    g.DrawImage(logo, LogoBox(src.Width, src.Height, logo.Width, logo.Height));
+                    var badge = BadgeBox(src.Width, src.Height);
+                    var light = LightPlate(AverageLuminance(canvas, badge));
+                    using (var path = Rounded(badge, Math.Max(2, badge.Height / 5)))
+                    using (var fill = new SolidBrush(light ? Color.FromArgb(235, 245, 245, 245) : Color.FromArgb(215, 18, 18, 22)))
+                    using (var outline = new Pen(light ? Color.FromArgb(200, 20, 20, 20) : Color.FromArgb(230, 255, 255, 255), Math.Max(1f, src.Height / 50f)))
+                    {
+                        g.FillPath(fill, path);
+                        g.DrawPath(outline, path);
+                    }
+                    g.DrawImage(logo, LogoBox(badge, logo.Width, logo.Height));
                 }
                 Directory.CreateDirectory(Path.GetDirectoryName(outPath));
                 var tmp = outPath + ".tmp";
@@ -81,6 +131,19 @@ namespace RecompNite.Library
                 if (File.Exists(outPath)) File.Delete(outPath);
                 File.Move(tmp, outPath);
             }
+        }
+
+        // the style the banners in folder were drawn with; 1 for none recorded
+        public static int ReadStyle(string folder)
+        {
+            try { return int.TryParse(File.ReadAllText(Path.Combine(folder, StyleMarker)).Trim(), out var v) ? v : 1; }
+            catch (IOException) { return 1; } catch (UnauthorizedAccessException) { return 1; }
+        }
+
+        public static void WriteStyle(string folder)
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, StyleMarker), StyleVersion.ToString());
         }
 
         // read into memory so the theme's file is not held open

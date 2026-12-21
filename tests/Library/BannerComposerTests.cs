@@ -53,5 +53,13 @@ namespace RecompNite.Tests.Library
             File.Delete(theme);
             Assert.That(BannerComposer.FindBase(null, new[] { Path.Combine(_root, "theme") }, Switch2), Is.Null);
         }
+
+        [Test]
+        public void Style_UnmarkedFolderIsOld_MarkedFolderIsCurrent()
+        {
+            Assert.That(BannerComposer.ReadStyle(_root), Is.EqualTo(1));
+            BannerComposer.WriteStyle(_root);
+            Assert.That(BannerComposer.ReadStyle(_root), Is.EqualTo(BannerComposer.StyleVersion));
+        }
     }
 }

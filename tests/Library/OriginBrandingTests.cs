@@ -89,14 +89,25 @@ namespace RecompNite.Tests.Library
         }
 
         [Test]
-        public void LogoBox_IsRightAlignedInsideTheBanner_AspectKept()
+        public void Badge_IsRightAligned_70PercentHigh_SameOnEveryBanner()
         {
-            var box = BannerComposer.LogoBox(600, 100, 512, 512);
+            var badge = BannerComposer.BadgeBox(600, 100);
 
-            Assert.That(box.Height, Is.EqualTo(80));
-            Assert.That(box.Width, Is.EqualTo(80));
-            Assert.That(box.Right, Is.EqualTo(600 - 10));
-            Assert.That(box.Top, Is.EqualTo(10));
+            Assert.That(badge.Height, Is.EqualTo(70));
+            Assert.That(badge.Right, Is.EqualTo(590));
+            Assert.That(badge.Top, Is.EqualTo(15));
+            var logo = BannerComposer.LogoBox(badge, 512, 512);
+            Assert.That(badge.Contains(logo), Is.True);
+            Assert.That(logo.Width, Is.EqualTo(logo.Height));
+        }
+
+        [Test]
+        public void Plate_IsLightOnDarkOrSaturatedRed_DarkOnLight()
+        {
+            Assert.That(BannerComposer.LightPlate(BannerComposer.Luminance(System.Drawing.Color.FromArgb(230, 0, 18))), Is.True);
+            Assert.That(BannerComposer.LightPlate(BannerComposer.Luminance(System.Drawing.Color.Black)), Is.True);
+            Assert.That(BannerComposer.LightPlate(BannerComposer.Luminance(System.Drawing.Color.White)), Is.False);
+            Assert.That(BannerComposer.LightPlate(BannerComposer.Luminance(System.Drawing.Color.FromArgb(16, 124, 16))), Is.False);
         }
     }
 }

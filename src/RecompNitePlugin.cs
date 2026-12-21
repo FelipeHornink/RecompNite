@@ -335,6 +335,9 @@ namespace RecompNite
             var overrides = new[] { settings.ThemeExtrasBannerFolder }.Where(f => !string.IsNullOrWhiteSpace(f))
                 .Select(f => Path.GetDirectoryName(f.TrimEnd('\\', '/'))).ToList();
             var logo = BannerComposer.FindLogo(themes, Path.Combine(Path.GetDirectoryName(typeof(RecompNitePlugin).Assembly.Location), "icon.png"));
+            // banners drawn by an older style are drawn again once; the marker moves on only when no write failed
+            var stale = folders.Where(f => BannerComposer.ReadStyle(f) < BannerComposer.StyleVersion).ToList();
+            var failed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var origin in origins)
             {
                 foreach (var folder in folders)
@@ -342,7 +345,7 @@ namespace RecompNite
                     var target = Path.Combine(folder, OriginBranding.FileName(origin.SourceName));
                     try
                     {
-                        if (File.Exists(target) && !settings.RegenerateBanners) continue;
+                        if (File.Exists(target) && !settings.RegenerateBanners && !stale.Contains(folder)) continue;
                         var basePath = BannerComposer.FindBase(overrides, themes, origin);
                         if (basePath == null || logo == null)
                         {
@@ -355,8 +358,18 @@ namespace RecompNite
                     catch (Exception ex)
                     {
                         _logger.Warn(ex, "Origin banner: could not write " + target + ".");
+                        failed.Add(folder);
                     }
                 }
+            }
+            foreach (var folder in stale.Where(f => !failed.Contains(f)))
+            {
+                try
+                {
+                    BannerComposer.WriteStyle(folder);
+                    _logger.Info("Origin banner: " + folder + " now at banner style " + BannerComposer.StyleVersion + ".");
+                }
+                catch (Exception ex) { _logger.Warn(ex, "Origin banner: could not record the banner style in " + folder + "."); }
             }
         }
 
