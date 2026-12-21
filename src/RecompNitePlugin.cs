@@ -325,7 +325,15 @@ namespace RecompNite
             }
         }
 
+        // both startup paths (RecompNite's sync and OnLibraryUpdated) reach here; one at a time, each reading the markers after the lock
+        private readonly object _bannerLock = new object();
+
         private void WriteBanners(IEnumerable<OriginPlatform> origins, RecompNiteSettings settings)
+        {
+            lock (_bannerLock) WriteBannersLocked(origins, settings);
+        }
+
+        private void WriteBannersLocked(IEnumerable<OriginPlatform> origins, RecompNiteSettings settings)
         {
             var folders = new[] { settings.ThemeExtrasBannerFolder, string.IsNullOrWhiteSpace(settings.AnikiBannerFolder) ? AnikiFolder() : settings.AnikiBannerFolder }
                 .Where(f => !string.IsNullOrWhiteSpace(f)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -334,7 +342,6 @@ namespace RecompNite
             // ThemeExtras' Banners folder (the parent of BySourceName) may hold a base banner the player supplied
             var overrides = new[] { settings.ThemeExtrasBannerFolder }.Where(f => !string.IsNullOrWhiteSpace(f))
                 .Select(f => Path.GetDirectoryName(f.TrimEnd('\\', '/'))).ToList();
-            var logo = BannerComposer.FindLogo(themes, Path.Combine(Path.GetDirectoryName(typeof(RecompNitePlugin).Assembly.Location), "icon.png"));
             // banners drawn by an older style are drawn again once; the marker moves on only when no write failed
             var stale = folders.Where(f => BannerComposer.ReadStyle(f) < BannerComposer.StyleVersion).ToList();
             var failed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -347,12 +354,12 @@ namespace RecompNite
                     {
                         if (File.Exists(target) && !settings.RegenerateBanners && !stale.Contains(folder)) continue;
                         var basePath = BannerComposer.FindBase(overrides, themes, origin);
-                        if (basePath == null || logo == null)
+                        if (basePath == null)
                         {
-                            _logger.Info("Origin banner: no theme banner for " + origin.Name + (logo == null ? " or no R logo" : "") + "; " + target + " not drawn.");
+                            _logger.Info("Origin banner: no theme banner for " + origin.Name + "; " + target + " not drawn.");
                             break;
                         }
-                        BannerComposer.Compose(basePath, logo, target);
+                        BannerComposer.Compose(basePath, target);
                         _logger.Info("Origin banner: wrote " + target + " from " + basePath + ".");
                     }
                     catch (Exception ex)

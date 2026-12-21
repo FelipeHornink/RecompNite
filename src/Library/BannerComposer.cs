@@ -50,7 +50,7 @@ namespace RecompNite.Library
         }
 
         // bump when the drawing changes: banners drawn by an older style are drawn again once
-        public const int StyleVersion = 2;
+        public const int StyleVersion = 3;
         public const string StyleMarker = ".recompnite-banner-style";
 
         // the badge: right-aligned with padding, 70% of the banner's height, a fixed 1.15:1 plate so every console matches
@@ -70,6 +70,33 @@ namespace RecompNite.Library
             var w = Math.Max(1, (int)Math.Round(logoWidth * scale));
             var h = Math.Max(1, (int)Math.Round(logoHeight * scale));
             return new Rectangle(badge.X + (badge.Width - w) / 2, badge.Y + (badge.Height - h) / 2, w, h);
+        }
+
+        // a bold "R" as a vector path, its ink scaled to GlyphShare of the badge's height and centred in it
+        public const double GlyphShare = 0.75;
+
+        public static GraphicsPath GlyphPath(Rectangle badge)
+        {
+            var family = new[] { "Segoe UI Black", "Arial Black", "Arial" }.Select(TryFamily).FirstOrDefault(f => f != null) ?? FontFamily.GenericSansSerif;
+            var path = new GraphicsPath();
+            using (var format = StringFormat.GenericTypographic)
+                path.AddString("R", family, (int)FontStyle.Bold, 100f, PointF.Empty, format);
+            var ink = path.GetBounds();
+            var scale = (float)(badge.Height * GlyphShare / ink.Height);
+            var w = ink.Width * scale;
+            using (var m = new Matrix())
+            {
+                m.Translate(badge.X + (badge.Width - w) / 2f, badge.Y + (float)(badge.Height * (1 - GlyphShare) / 2));
+                m.Scale(scale, scale);
+                m.Translate(-ink.X, -ink.Y);
+                path.Transform(m);
+            }
+            return path;
+        }
+
+        private static FontFamily TryFamily(string name)
+        {
+            try { return new FontFamily(name); } catch (ArgumentException) { return null; }
         }
 
         // relative luminance 0..1 of an sRGB colour (Rec. 709 weights)
@@ -102,10 +129,9 @@ namespace RecompNite.Library
             return path;
         }
 
-        public static void Compose(string basePath, string logoPath, string outPath)
+        public static void Compose(string basePath, string outPath)
         {
             using (var src = LoadUnlocked(basePath))
-            using (var logo = LoadUnlocked(logoPath))
             using (var canvas = new Bitmap(src.Width, src.Height, PixelFormat.Format32bppArgb))
             {
                 using (var g = Graphics.FromImage(canvas))
@@ -116,14 +142,17 @@ namespace RecompNite.Library
                     g.DrawImage(src, 0, 0, src.Width, src.Height);
                     var badge = BadgeBox(src.Width, src.Height);
                     var light = LightPlate(AverageLuminance(canvas, badge));
+                    g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
                     using (var path = Rounded(badge, Math.Max(2, badge.Height / 5)))
-                    using (var fill = new SolidBrush(light ? Color.FromArgb(235, 245, 245, 245) : Color.FromArgb(215, 18, 18, 22)))
-                    using (var outline = new Pen(light ? Color.FromArgb(200, 20, 20, 20) : Color.FromArgb(230, 255, 255, 255), Math.Max(1f, src.Height / 50f)))
+                    using (var fill = new SolidBrush(light ? Color.FromArgb(255, 245, 245, 245) : Color.FromArgb(255, 18, 18, 22)))
+                    using (var outline = new Pen(light ? Color.FromArgb(255, 30, 30, 30) : Color.FromArgb(255, 255, 255, 255), Math.Max(1f, src.Height / 50f)))
+                    using (var glyph = new SolidBrush(light ? Color.FromArgb(255, 18, 18, 22) : Color.White))
+                    using (var r = GlyphPath(badge))
                     {
                         g.FillPath(fill, path);
                         g.DrawPath(outline, path);
+                        g.FillPath(glyph, r);
                     }
-                    g.DrawImage(logo, LogoBox(badge, logo.Width, logo.Height));
                 }
                 Directory.CreateDirectory(Path.GetDirectoryName(outPath));
                 var tmp = outPath + ".tmp";

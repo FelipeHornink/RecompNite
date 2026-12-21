@@ -109,5 +109,19 @@ namespace RecompNite.Tests.Library
             Assert.That(BannerComposer.LightPlate(BannerComposer.Luminance(System.Drawing.Color.White)), Is.False);
             Assert.That(BannerComposer.LightPlate(BannerComposer.Luminance(System.Drawing.Color.FromArgb(16, 124, 16))), Is.False);
         }
+
+        [Test]
+        public void Glyph_FillsThreeQuartersOfTheBadge_Centred()
+        {
+            var badge = BannerComposer.BadgeBox(600, 100);
+            using (var r = BannerComposer.GlyphPath(badge))
+            {
+                var ink = r.GetBounds();
+                Assert.That(ink.Height, Is.EqualTo(badge.Height * 0.75).Within(1.0));
+                Assert.That(ink.Left, Is.GreaterThan(badge.Left));
+                Assert.That(ink.Right, Is.LessThan(badge.Right));
+                Assert.That((ink.Top + ink.Bottom) / 2, Is.EqualTo(badge.Top + badge.Height / 2.0).Within(1.0));
+            }
+        }
     }
 }
