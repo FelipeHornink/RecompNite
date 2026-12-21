@@ -257,6 +257,7 @@ namespace RecompNite
         {
             var entries = _entries;
             if (entries == null) return;
+            ApplyOriginBranding(entries);
             var games = new List<(Guid Id, string Icon, string Cover)>();
             try
             {
@@ -273,6 +274,128 @@ namespace RecompNite
                 return;
             }
             await _badges.RunAsync(games, _stopping.Token).ConfigureAwait(false);
+        }
+
+        // Every RecompNite game: source "Recomp <console>", platforms [console, PC (Recomp)], the Recomp tag, and the source's
+        // banner drawn once. Idempotent: a game already right is not updated. Only RecompNite's own games are touched.
+        private void ApplyOriginBranding(Dictionary<string, LibraryEntry> entries)
+        {
+            var settings = _settingsViewModel.Settings;
+            if (!settings.OriginBranding) return;
+            try
+            {
+                var db = PlayniteApi.Database;
+                var mine = db.Games.Where(g => g.PluginId == Id).ToList();
+                var pc = db.Platforms.FirstOrDefault(p => p.Name == OriginBranding.PcPlatformName) ?? db.Platforms.Add(OriginBranding.PcPlatformName);
+                var tag = db.Tags.FirstOrDefault(t => t.Name == OriginBranding.Tag) ?? db.Tags.Add(OriginBranding.Tag);
+                var sources = new Dictionary<string, OriginPlatform>();
+                var updated = 0;
+                using (db.BufferedUpdate())
+                {
+                    foreach (var g in mine)
+                    {
+                        if (!entries.TryGetValue(g.GameId, out var entry)) continue;
+                        var origin = OriginBranding.Resolve(entry.Origin);
+                        if (origin == null) continue;
+                        var platform = (origin.SpecId == null ? null : db.Platforms.FirstOrDefault(p => p.SpecificationId == origin.SpecId))
+                            ?? db.Platforms.FirstOrDefault(p => string.Equals(p.Name, origin.Name, StringComparison.OrdinalIgnoreCase));
+                        if (platform == null)
+                        {
+                            platform = new Platform(origin.Name) { SpecificationId = origin.SpecId };
+                            db.Platforms.Add(platform);
+                            _logger.Info("Origin: added platform " + origin.Name + ".");
+                        }
+                        var source = db.Sources.FirstOrDefault(x => x.Name == origin.SourceName) ?? db.Sources.Add(origin.SourceName);
+                        sources[origin.SourceName] = origin;
+                        var plan = OriginBranding.Plan(g.SourceId, g.PlatformIds, g.TagIds, source.Id, platform.Id, pc.Id, tag.Id);
+                        if (!plan.Changed) continue;
+                        g.SourceId = plan.SourceId;
+                        g.PlatformIds = plan.PlatformIds;
+                        g.TagIds = plan.TagIds;
+                        db.Games.Update(g);
+                        updated++;
+                    }
+                }
+                _logger.Info("Origin: " + updated + " of " + mine.Count + " game(s) updated; sources: " + string.Join(", ", sources.Keys.OrderBy(k => k)) + ".");
+                WriteBanners(sources.Values, settings);
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(ex, "Could not set the games' origin source, platforms and tag.");
+            }
+        }
+
+        private void WriteBanners(IEnumerable<OriginPlatform> origins, RecompNiteSettings settings)
+        {
+            var folders = new[] { settings.ThemeExtrasBannerFolder, string.IsNullOrWhiteSpace(settings.AnikiBannerFolder) ? AnikiFolder() : settings.AnikiBannerFolder }
+                .Where(f => !string.IsNullOrWhiteSpace(f)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (folders.Count == 0) return;
+            var themes = ThemeDirs();
+            var logo = BannerComposer.FindLogo(themes, Path.Combine(Path.GetDirectoryName(typeof(RecompNitePlugin).Assembly.Location), "icon.png"));
+            foreach (var origin in origins)
+            {
+                foreach (var folder in folders)
+                {
+                    var target = Path.Combine(folder, OriginBranding.FileName(origin.SourceName));
+                    try
+                    {
+                        if (File.Exists(target) && !settings.RegenerateBanners) continue;
+                        var basePath = BannerComposer.FindBase(themes, origin);
+                        if (basePath == null || logo == null)
+                        {
+                            _logger.Info("Origin banner: no theme banner for " + origin.Name + (logo == null ? " or no R logo" : "") + "; " + target + " not drawn.");
+                            break;
+                        }
+                        BannerComposer.Compose(basePath, logo, target);
+                        _logger.Info("Origin banner: wrote " + target + " from " + basePath + ".");
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.Warn(ex, "Origin banner: could not write " + target + ".");
+                    }
+                }
+            }
+        }
+
+        // the active desktop theme first, then every other installed one
+        private List<string> ThemeDirs()
+        {
+            var roots = new[] { PlayniteApi.Paths.ConfigurationPath, PlayniteApi.Paths.ApplicationPath }
+                .Where(r => r != null).Select(r => Path.Combine(r, "Themes", "Desktop")).Where(Directory.Exists).Distinct().ToList();
+            var all = roots.SelectMany(Directory.GetDirectories).ToList();
+            string current = null;
+            try
+            {
+                var config = Path.Combine(PlayniteApi.Paths.ConfigurationPath, "config.json");
+                if (File.Exists(config)) current = (string)Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(config))["Theme"];
+            }
+            catch (Exception ex) { _logger.Warn(ex, "Origin banner: could not read the active theme."); }
+            var active = current == null ? null : all.FirstOrDefault(d =>
+                string.Equals(Path.GetFileName(d), current, StringComparison.OrdinalIgnoreCase)
+                || (File.Exists(Path.Combine(d, "theme.yaml")) && File.ReadAllLines(Path.Combine(d, "theme.yaml"))
+                    .Any(l => l.Trim().Equals("Id: " + current, StringComparison.OrdinalIgnoreCase))));
+            return (active == null ? all : new[] { active }.Concat(all.Where(d => d != active))).ToList();
+        }
+
+        // AnikiHelper's CustomBannerAboveCoverFolder, from its settings in ExtensionsData; null when it has none
+        private string AnikiFolder()
+        {
+            try
+            {
+                var data = Path.Combine(PlayniteApi.Paths.ExtensionsDataPath);
+                if (!Directory.Exists(data)) return null;
+                foreach (var dir in Directory.GetDirectories(data))
+                {
+                    var config = Path.Combine(dir, "config.json");
+                    if (!File.Exists(config)) continue;
+                    var text = File.ReadAllText(config);
+                    if (!text.Contains("CustomBannerAboveCoverFolder")) continue;
+                    var folder = (string)Newtonsoft.Json.Linq.JObject.Parse(text)["CustomBannerAboveCoverFolder"];
+                    if (!string.IsNullOrWhiteSpace(folder)) return folder;
+                }
+            }
+            catch (Exception ex) { _logger.Warn(ex, "Origin banner: could not read AnikiHelper's settings."); }
+            return null;
         }
 
         // the player's refresh choice; on the UI thread, at start and after every settings save

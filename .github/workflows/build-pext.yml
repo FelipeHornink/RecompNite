@@ -3,7 +3,7 @@ name: build-pext
 on:
   workflow_dispatch:
   push:
-    branches: [fix/read-apps-min]
+    branches: [fix/read-apps-min, feat/origin-banners]
 
 permissions:
   contents: write
@@ -27,11 +27,11 @@ jobs:
           path: pext/*.pext
       - name: Prerelease on this repository
         env:
-          RELEASE_TAG: v0.3.0-apps-min.3
+          RELEASE_TAG: ${{ github.ref_name == 'feat/origin-banners' && 'v0.3.0-banners.1' || '' }}
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          tag="v$(cat version.txt)-apps-min.${GITHUB_RUN_NUMBER}"
+          tag="v$(cat version.txt)-${GITHUB_REF_NAME//\//-}.${GITHUB_RUN_NUMBER}"
           [ -n "$RELEASE_TAG" ] && tag="$RELEASE_TAG"
           gh release create "$tag" pext/*.pext --prerelease --target "$GITHUB_SHA" \
-            -R "$GITHUB_REPOSITORY" --title "$tag" --notes "Test build of fix/read-apps-min: reads apps_min (longshot, hookshot); imports RecompLauncher installs whose game is missing; GetGames lists installed games with the full list off; diagnostic logs."
+            -R "$GITHUB_REPOSITORY" --title "$tag" --notes "Test build of ${GITHUB_REF_NAME} (${GITHUB_SHA::7}): origin source Recomp <console>, platforms [console, PC (Recomp)], Recomp tag, generated source banners; on top of the apps_min fixes."
